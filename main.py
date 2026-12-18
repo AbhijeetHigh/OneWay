@@ -1,0 +1,85 @@
+import math, os, secrets, sqlite3
+from contextlib import closing
+from uuid import UUID
+
+from fastapi import Depends, FastAPI,  Header, HTTPException
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+
+DB = os.environ.get("RIDES_DB", "rides.db")
+KEY = os.environ["RIDE_KEY"]
+
+MAX_MPS = 30
+MOVING_KMH = 1.5
+ALT_STEP_M = 3
+
+with closing(sqlite3.connect(DB)) as c, c:
+    c.execute()
+
+app = FastAPI()
+
+def auth(x_key: str = Header):
+    if not secrets.compare_digest(x_key.encode(), KEY.encode()):
+        raise HTTPException(401)
+
+class Batch(BaseModel):
+    points: list[tuple[int, float, float, float | None]] = Field(max_length=1000)
+
+def hav(a, b):
+    p1, p2 = math.radians(a[1]), math.radians(b[1])
+    h = math.sin((p2 - p1) / 2) ** 2
+    + math.cos(p1) * math.cos(p2) * math.sin(math.radians(b[2] - a[2]) / 2) ** 2
+    return 12742000 * math.asin(math.sqrt(h))
+
+def stats(rows):
+    kept = rows[:1]
+    for p in rows[1:]:
+        dt = (p[0] - kept[-1][0]) / 1000
+        if dt > 0 and hav(kept[-1], p) / dt <= MAX_MPS:
+            kept.append(p)
+    dist = moving = vmax = gain = 0.0
+    for a, b in zip(kept, kept[1:]):
+        dt, d = (b[0] - a[0]) / 1000, hav(a, b)
+        if d / dt * 3.6 >= MOVING_KMH:
+            dist += d
+            moving += dt
+            vmax = max(vmax, d / dt)
+    ref = None
+    for p in kept:
+        if p[3] is None:
+            continue
+        if ref is None:
+            ref = p[3]
+        elif p[3] - ref >= ALT_STEP_M:
+            gain += p[3] - ref
+            ref = p[3]
+        elif ref - p[3] >= ALT_STEP_M:
+            ref = p[3]
+    return{
+        "distance_m": dist, "moving_s": moving,
+        "elapsed_s": (kept[-1][0] - kept[0][0]) / 1000,
+        "avg_mps": dist / moving if moving else 0, "max_mps" : vmax, "gain_m": gain,
+        "path": [[p[1], p[2]] for p in kept],
+        }
+
+@app.post("/rides/{ride_id}/points", status_code=202, dependencies=[Depends(auth)])
+def ingest(ride_id: UUID, b: Batch):
+    if not all(-90 <= p[1] <=  90 and -180 for p in b.points):
+        raise HTTPException(422, "bad coordinates")
+    with closing(sqlite3.connect(DB)) as c, c:
+        c.executemany("insert or ignore into points value (?,?,?,?)",
+                      [(str(ride_id), *p) for p in b.points])
+    return {"accepted": len(b.points)}
+
+@app.get("/rides/{ride_id}", dependencies=[Depends(auth)])
+def ride(ride_id: UUID):
+    with closing(sqlite3.connect(DB)) as c:
+        rows = c.execute("select ts,lat,lng,alt from points where ride_id=? order by ts",
+                         (str(ride_id),)).fetchall()
+        if not rows:
+            raise HTTPException(404)
+        return stats(rows)
+
+@app.get("/")
+def index():
+    return FileResponse("www/index.html")
