@@ -1,0 +1,16 @@
+{
+  "appId": "com.example.ride",
+  "appName": "oneway",
+  "webDir": "www",
+  "android": {
+    "useLegacyBridge": true
+  },
+  "plugins": {
+    "capacitorHttp": {
+      "enabled": true
+    },
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  }
+}

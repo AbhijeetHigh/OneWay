@@ -1,0 +1,185 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ride</title>
+<link
+  rel="stylesheet"
+  href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+/>
+<style>
+  html,
+  body {
+    height: 100%;
+    margin: 0;
+    font-family: system-ui, sans-serif;
+  }
+  #bar {
+    padding: 8px;
+    padding-top: max(8px, env(safe-area-inset-top));
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  #map {
+    height: calc(100% - 60px);
+  }
+  button {
+    font-size: 1.1rem;
+    padding: 8px 16px;
+  }
+</style>
+<div id="bar"><button id="go">Start</button><span id="stats">idle</span></div>
+<div id="map"></div>
+<script>
+  // Show any script failure on screen, so a dead Start button explains itself.
+  const show_err = (m) => {
+    const e = document.getElementById("stats");
+    if (e) e.textContent = "error: " + m;
+  };
+  window.onerror = (m, src, line) => show_err(m + " (line " + line + ")");
+  window.onunhandledrejection = (ev) =>
+    show_err(ev.reason?.message || ev.reason);
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const native = !!window.Capacitor?.isNativePlatform?.();
+  // Set to your server before building the app. In a browser the page and API share an origin.
+  const API = native
+    ? "https://park-scott-this-independence.trycloudflare.com"
+    : "";
+  // No bundler here, so Capacitor has no registerPlugin; native plugins hang off Capacitor.Plugins.
+  const BG = native && window.Capacitor.Plugins?.BackgroundGeolocation;
+
+  const map = L.map("map").setView([0, 0], 2);
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    attribution: "© OpenStreetMap",
+  }).addTo(map);
+
+  // shortcut: shared server key typed once and kept in storage, not in the bundle. Upgrade to per-user login.
+  const call = async (path, opt = {}) => {
+    const k =
+      localStorage.getItem("rideKey") ||
+      (localStorage.setItem("rideKey", prompt("Server key") || ""),
+      localStorage.getItem("rideKey"));
+    const r = await fetch(API + path, {
+      ...opt,
+      headers: { ...opt.headers, "X-Key": k },
+    });
+    if (r.status === 401) localStorage.removeItem("rideKey"); // wrong key: ask again next time
+    return r;
+  };
+
+  // Ride id and unsynced points survive a reload. shortcut: localStorage, not IndexedDB; upgrade if
+  // offline stretches reach hours.
+  let rideId = localStorage.ride || (localStorage.ride = crypto.randomUUID());
+  let buf = JSON.parse(localStorage.buf || "[]");
+  let watch = null,
+    lock,
+    line,
+    lastSync = 0;
+  const save = () => (localStorage.buf = JSON.stringify(buf));
+
+  async function show() {
+    const r = await call(`/rides/${rideId}`);
+    if (!r.ok) {
+      $("stats").textContent = "stats failed: HTTP " + r.status;
+      return;
+    }
+    const s = await r.json();
+    $("stats").textContent =
+      `${(s.distance_m / 1000).toFixed(2)} km · moving ${Math.round(s.moving_s / 60)} min · ` +
+      `avg ${(s.avg_mps * 3.6).toFixed(1)} km/h · max ${(s.max_mps * 3.6).toFixed(1)} km/h · ↑${Math.round(s.gain_m)} m`;
+    if (line) line.remove();
+    if (s.path.length > 1) {
+      line = L.polyline(s.path).addTo(map);
+      map.fitBounds(line.getBounds());
+    }
+  }
+
+  async function sync() {
+    lastSync = Date.now();
+    if (!buf.length) return;
+    const batch = buf.slice(0, 1000);
+    try {
+      const r = await call(`/rides/${rideId}/points`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ points: batch }),
+      });
+      if (!r.ok) {
+        $("stats").textContent = "sync failed: HTTP " + r.status;
+        return;
+      }
+      buf = buf.slice(batch.length);
+      save();
+      show();
+    } catch (e) {
+      $("stats").textContent = "sync error: " + (e.message || e);
+    } // keep the buffer, retry from a later point
+  }
+
+  // Sync is driven by incoming points, not a timer: timers freeze in a backgrounded WebView, location callbacks do not.
+  function onPoint(ts, c) {
+    if (c.accuracy > 20) return;
+    buf.push([ts ?? Date.now(), c.latitude, c.longitude, c.altitude ?? null]);
+    save();
+    if (Date.now() - lastSync > 30000) sync();
+  }
+
+  async function wake() {
+    try {
+      lock = await navigator.wakeLock.request("screen");
+    } catch {}
+  }
+  // Browser only: the wake lock drops whenever the tab is hidden.
+  document.addEventListener("visibilitychange", () => {
+    if (!native && watch !== null && !document.hidden) wake();
+  });
+
+  $("go").onclick = async () => {
+    try {
+      if (watch === null) {
+        if (native) {
+          if (!BG) throw new Error("BackgroundGeolocation plugin not found");
+          watch = await BG.addWatcher(
+            {
+              backgroundTitle: "Recording ride",
+              backgroundMessage: "Tap to open",
+              requestPermissions: true,
+              distanceFilter: 5,
+            },
+            (loc, err) =>
+              err
+                ? ($("stats").textContent = err.message)
+                : onPoint(loc.time, loc),
+          );
+        } else {
+          watch = navigator.geolocation.watchPosition(
+            (p) => onPoint(p.timestamp, p.coords),
+            (e) => ($("stats").textContent = e.message),
+            { enableHighAccuracy: true },
+          );
+          wake();
+        }
+        $("go").textContent = "Stop";
+      } else {
+        if (native) await BG.removeWatcher({ id: watch });
+        else {
+          navigator.geolocation.clearWatch(watch);
+          lock?.release();
+        }
+        watch = null;
+        await sync();
+        if (!buf.length) {
+          rideId = localStorage.ride = crypto.randomUUID();
+        }
+        $("go").textContent = "Start";
+      }
+    } catch (e) {
+      $("stats").textContent = "error: " + (e.message || e.code || e);
+    }
+  };
+
+  sync(); // flush anything left from a previous session
+</script>

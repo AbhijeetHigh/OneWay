@@ -1,6 +1,31 @@
 .venv
-node_modules
-__pycache__
-.env
 *.sqlite3
 .vscode
+SETUP.md
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Secrets and data
+.env
+rides.db
+rides.db-journal
+
+# Node
+node_modules/
+
+# Android build output and machine-specific files
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+.idea/
+
+# Misc
+*.log
+.DS_Store
