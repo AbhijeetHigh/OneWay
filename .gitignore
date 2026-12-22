@@ -1,4 +1,3 @@
-.venv
 *.sqlite3
 .vscode
 SETUP.md
@@ -29,3 +28,7 @@ android/app/src/main/assets/capacitor.plugins.json
 # Misc
 *.log
 .DS_Store
+
+# Backups
+*.backup.xml
+*.bak

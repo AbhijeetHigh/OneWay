@@ -95,9 +95,11 @@
     }
   }
 
+  let syncing = false;
   async function sync() {
     lastSync = Date.now();
-    if (!buf.length) return;
+    if (syncing || !buf.length) return; // one upload at a time, or two uploads delete each other's points
+    syncing = true;
     const batch = buf.slice(0, 1000);
     try {
       const r = await call(`/rides/${rideId}/points`, {
@@ -105,6 +107,13 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ points: batch }),
       });
+      if (r.status === 422) {
+        // The server refuses these points for good. Drop them, or they block every later upload.
+        buf = buf.slice(batch.length);
+        save();
+        $("stats").textContent = "dropped " + batch.length + " bad points";
+        return;
+      }
       if (!r.ok) {
         $("stats").textContent = "sync failed: HTTP " + r.status;
         return;
@@ -114,13 +123,20 @@
       show();
     } catch (e) {
       $("stats").textContent = "sync error: " + (e.message || e);
-    } // keep the buffer, retry from a later point
+    } finally {
+      syncing = false;
+    } // on failure the buffer stays, and a later point retries
   }
 
   // Sync is driven by incoming points, not a timer: timers freeze in a backgrounded WebView, location callbacks do not.
   function onPoint(ts, c) {
     if (c.accuracy > 20) return;
-    buf.push([ts ?? Date.now(), c.latitude, c.longitude, c.altitude ?? null]);
+    buf.push([
+      Math.round(ts ?? Date.now()),
+      c.latitude,
+      c.longitude,
+      c.altitude ?? null,
+    ]);
     save();
     if (Date.now() - lastSync > 30000) sync();
   }
@@ -138,6 +154,13 @@
   $("go").onclick = async () => {
     try {
       if (watch === null) {
+        await sync(); // send what is left of the last ride first
+        if (buf.length)
+          throw new Error(
+            "Unsent points from the last ride. Connect and try again.",
+          );
+        rideId = localStorage.ride = crypto.randomUUID(); // every Start is a new ride
+        lastSync = 0; // first point of the new ride uploads at once
         if (native) {
           if (!BG) throw new Error("BackgroundGeolocation plugin not found");
           watch = await BG.addWatcher(
@@ -169,9 +192,6 @@
         }
         watch = null;
         await sync();
-        if (!buf.length) {
-          rideId = localStorage.ride = crypto.randomUUID();
-        }
         $("go").textContent = "Start";
       }
     } catch (e) {

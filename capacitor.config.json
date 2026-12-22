@@ -1,5 +1,5 @@
 {
-  "appId": "com.example.ride",
+  "appId": "dev.abhijeet.oneway",
   "appName": "oneway",
   "webDir": "www",
   "android": {
@@ -7,9 +7,6 @@
   },
   "plugins": {
     "capacitorHttp": {
-      "enabled": true
-    },
-    "CapacitorHttp": {
       "enabled": true
     }
   }

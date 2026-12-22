@@ -1,10 +1,11 @@
 import os, tempfile, uuid
-os.environ["RIDES_DB"] = tempfile.mktemp()
-os.environ["RIDE_KEY"] = "k"
+os.environ["RIDES_DB"] = tempfile.mkdtemp()
+KEY = "k" * 24
+os.environ["RIDE_KEY"] = KEY
 from fastapi.testclient import TestClient
 from main import app
 
-c = TestClient(app, headers={"x-key": "k"})
+c = TestClient(app, headers={"x-key": KEY})
 rid = uuid.uuid4()
 # 60 s due north at 5 m/s (1 deg lat = 111195 m), 1 point/s, plus one GPS spike
 pts = [[1_000_000 + i * 1000, i * 5 / 111195, 0.0, 10.0] for i in range(61)]
@@ -26,4 +27,5 @@ assert TestClient(app).get(f"/rides/{rid}").status_code == 422  # no key header
 assert TestClient(app, headers={"x-key": "bad"}).get(f"/rides/{rid}").status_code == 401
 pre = TestClient(app).options(f"/rides/{rid}/points", headers={"Origin": "https://localhost", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "x-key,content-type"})
 assert pre.status_code == 200 and pre.headers["access-control-allow-origin"] == "*"
+assert c.get(f"/rides/{rid}", headers={"accept-encoding": "gzip"}).headers.get("content-encoding") == "gzip"
 print("ok")

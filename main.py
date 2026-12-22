@@ -4,23 +4,27 @@ from uuid import UUID
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 DB = os.environ.get("RIDES_DB", "rides.db")
 KEY = os.environ["RIDE_KEY"]
+if len(KEY) < 24:
+    raise SystemExit("RIDE_KEY must be at least 24 characters")
 MAX_MPS = 30        # faster than this between points = GPS spike, dropped
 MOVING_KMH = 1.5    # slower than this = stopped
 ALT_STEP_M = 3      # altitude must move this far before it counts as climbing
 
-# shortcut: SQLite, no PostGIS, no auth. Upgrade when you need spatial queries or multiple users.
+# shortcut: SQLite, no PostGIS, one shared key and no per-user accounts. Upgrade when you need spatial queries or multiple users.
 with closing(sqlite3.connect(DB)) as c, c:
     c.execute("create table if not exists points(ride_id text, ts integer, lat real, lng real, alt real, primary key(ride_id, ts))")
 
-app = FastAPI()
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 # The app's WebView sends cross-origin requests, so it asks permission first (OPTIONS).
 # Any origin is fine: the X-Key header, not the origin, is what protects the API.
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["X-Key", "Content-Type"])
+app.add_middleware(GZipMiddleware, minimum_size=1000)  # the ride reply is big: shrink it
 
 
 def auth(x_key: str = Header()):

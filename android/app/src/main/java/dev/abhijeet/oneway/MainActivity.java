@@ -1,4 +1,4 @@
-package com.example.ride;
+package dev.abhijeet.oneway;
 
 import com.getcapacitor.BridgeActivity;
 
