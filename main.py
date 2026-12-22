@@ -8,7 +8,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 DB = os.environ.get("RIDES_DB", "rides.db")
-KEY = os.environ["RIDE_KEY"]  # shortcut: one shared key, one user. Upgrade to per-user auth for more people.
+KEY = os.environ["RIDE_KEY"]
 MAX_MPS = 30        # faster than this between points = GPS spike, dropped
 MOVING_KMH = 1.5    # slower than this = stopped
 ALT_STEP_M = 3      # altitude must move this far before it counts as climbing
