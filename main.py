@@ -12,11 +12,11 @@ DB = os.environ.get("RIDES_DB", "rides.db")
 KEY = os.environ["RIDE_KEY"]
 if len(KEY) < 24:
     raise SystemExit("RIDE_KEY must be at least 24 characters")
-MAX_MPS = 30        # faster than this between points = GPS spike, dropped
-MOVING_KMH = 1.5    # slower than this = stopped
+MAX_MPS = 30
+MOVING_KMH = 1.5
 ALT_STEP_M = 3      # altitude must move this far before it counts as climbing
 
-# shortcut: SQLite, no PostGIS, one shared key and no per-user accounts. Upgrade when you need spatial queries or multiple users.
+
 with closing(sqlite3.connect(DB)) as c, c:
     c.execute("create table if not exists points(ride_id text, ts integer, lat real, lng real, alt real, primary key(ride_id, ts))")
 
@@ -44,7 +44,6 @@ def hav(a, b):
 
 
 def stats(rows):
-    # shortcut: a bad first point makes every later point look like a spike. Upgrade: seed from median.
     kept = rows[:1]
     for p in rows[1:]:
         dt = (p[0] - kept[-1][0]) / 1000
