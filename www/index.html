@@ -13,27 +13,53 @@
     margin: 0;
     font-family: system-ui, sans-serif;
   }
+  body {
+    display: flex;
+    flex-direction: column;
+  }
   #bar {
+    flex: none;
     padding: 8px;
     padding-top: max(8px, env(safe-area-inset-top));
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
   }
   #map {
-    height: calc(100% - 60px);
+    flex: 1;
+    min-height: 0;
   }
   button {
     font-size: 1.1rem;
     padding: 8px 16px;
   }
+  #speed {
+    font-size: 1.6rem;
+    font-weight: bold;
+  }
+  #msg {
+    color: #b00020;
+    font-size: 0.85rem;
+  }
 </style>
-<div id="bar"><button id="go">Start</button><span id="stats">idle</span></div>
+<div id="bar">
+  <button id="go">Start</button>
+  <span id="speed"></span>
+  <span id="stats">idle</span>
+  <button
+    id="resend"
+    title="Send every ride saved on this phone to the server again"
+  >
+    Resend all
+  </button>
+  <span id="msg"></span>
+</div>
 <div id="map"></div>
 <script>
   // Show any script failure on screen, so a dead Start button explains itself.
   const show_err = (m) => {
-    const e = document.getElementById("stats");
+    const e = document.getElementById("msg");
     if (e) e.textContent = "error: " + m;
   };
   window.onerror = (m, src, line) => show_err(m + " (line " + line + ")");
@@ -54,6 +80,61 @@
     attribution: "© OpenStreetMap",
   }).addTo(map);
 
+  // ---- live stats: a mirror of stats() in main.py. Change one, change the other. ----
+  // A point is [timestamp_ms, lat, lng, altitude_m|null, speed_mps|null].
+  const MAX_MPS = 30,
+    MOVING_KMH = 1.5,
+    ALT_STEP_M = 3;
+  const hav = (a, b) => {
+    const r = Math.PI / 180,
+      p1 = a[1] * r,
+      p2 = b[1] * r;
+    const h =
+      Math.sin((p2 - p1) / 2) ** 2 +
+      Math.cos(p1) * Math.cos(p2) * Math.sin(((b[2] - a[2]) * r) / 2) ** 2;
+    return 12742000 * Math.asin(Math.sqrt(Math.min(1, h)));
+  };
+  const newStats = () => ({
+    last: null,
+    n: 0,
+    dist: 0,
+    moving: 0,
+    vmax: 0,
+    gain: 0,
+    ref: null,
+    v: 0,
+  });
+  function addPoint(S, p) {
+    // returns false when the point is a GPS spike and was dropped
+    if (!S.last) {
+      S.last = p;
+      S.ref = p[3];
+      S.n = 1;
+      return true;
+    }
+    const dt = (p[0] - S.last[0]) / 1000,
+      d = hav(S.last, p);
+    if (!(dt > 0 && d / dt <= MAX_MPS)) return false;
+    const v = p[4] ?? d / dt; // the phone's own speed beats guessing from GPS wobble
+    if (v * 3.6 >= MOVING_KMH) {
+      S.dist += d;
+      S.moving += dt;
+      S.vmax = Math.max(S.vmax, v);
+    }
+    if (p[3] != null) {
+      if (S.ref == null) S.ref = p[3];
+      else if (p[3] - S.ref >= ALT_STEP_M) {
+        S.gain += p[3] - S.ref;
+        S.ref = p[3];
+      } else if (S.ref - p[3] >= ALT_STEP_M) S.ref = p[3];
+    }
+    S.last = p;
+    S.v = v;
+    S.n++;
+    return true;
+  }
+  // ---- end live stats ----
+
   // shortcut: shared server key typed once and kept in storage, not in the bundle. Upgrade to per-user login.
   const call = async (path, opt = {}) => {
     const k =
@@ -68,31 +149,77 @@
     return r;
   };
 
-  // Ride id and unsynced points survive a reload. shortcut: localStorage, not IndexedDB; upgrade if
-  // offline stretches reach hours.
+  // ---- local copy: every point of every ride stays on the phone, so a lost server loses nothing ----
+  const idb = new Promise((ok, no) => {
+    const q = indexedDB.open("ride", 1);
+    q.onupgradeneeded = () =>
+      q.result.createObjectStore("pts", { keyPath: ["r", "t"] });
+    q.onsuccess = () => ok(q.result);
+    q.onerror = () => no(q.error);
+  });
+  idb.catch(() => {}); // a failing local copy must never stop a ride
+  const keep = (r, p) =>
+    idb
+      .then((db) =>
+        db
+          .transaction("pts", "readwrite")
+          .objectStore("pts")
+          .put({ r, t: p[0], p }),
+      )
+      .catch(() => {});
+  async function resend() {
+    // Streams the saved points to the server 1000 at a time. The server ignores points it already has.
+    const db = await idb;
+    let last = null,
+      n = 0;
+    for (;;) {
+      const rows = await new Promise((ok, no) => {
+        const q = db
+          .transaction("pts")
+          .objectStore("pts")
+          .getAll(last ? IDBKeyRange.lowerBound(last, true) : undefined, 1000);
+        q.onsuccess = () => ok(q.result);
+        q.onerror = () => no(q.error);
+      });
+      if (!rows.length) return n;
+      const byRide = {};
+      for (const x of rows) (byRide[x.r] ||= []).push(x.p);
+      for (const [r, points] of Object.entries(byRide)) {
+        const res = await call(`/rides/${r}/points`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ points }),
+        });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+      }
+      last = [rows[rows.length - 1].r, rows[rows.length - 1].t];
+      n += rows.length;
+    }
+  }
+  // ---- end local copy ----
+
+  // Ride id and unsynced points survive a reload. shortcut: localStorage for the unsent buffer, which stays small.
   let rideId = localStorage.ride || (localStorage.ride = crypto.randomUUID());
   let buf = JSON.parse(localStorage.buf || "[]");
   let watch = null,
     lock,
     line,
-    lastSync = 0;
+    tick,
+    lastSync = 0,
+    S = newStats();
   const save = () => (localStorage.buf = JSON.stringify(buf));
 
-  async function show() {
-    const r = await call(`/rides/${rideId}`);
-    if (!r.ok) {
-      $("stats").textContent = "stats failed: HTTP " + r.status;
-      return;
-    }
-    const s = await r.json();
+  const mmss = (s) =>
+    `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  function render() {
+    if (!S.last) return;
+    // With a distance filter the phone sends nothing while you stand still, so old data means "stopped".
+    const stale = Date.now() - S.last[0] > 6000;
+    const avg = S.moving ? S.dist / S.moving : 0;
+    $("speed").textContent = ((stale ? 0 : S.v) * 3.6).toFixed(1) + " km/h";
     $("stats").textContent =
-      `${(s.distance_m / 1000).toFixed(2)} km · moving ${Math.round(s.moving_s / 60)} min · ` +
-      `avg ${(s.avg_mps * 3.6).toFixed(1)} km/h · max ${(s.max_mps * 3.6).toFixed(1)} km/h · ↑${Math.round(s.gain_m)} m`;
-    if (line) line.remove();
-    if (s.path.length > 1) {
-      line = L.polyline(s.path).addTo(map);
-      map.fitBounds(line.getBounds());
-    }
+      `${(S.dist / 1000).toFixed(2)} km · moving ${mmss(S.moving)} · avg ${(avg * 3.6).toFixed(1)} · ` +
+      `max ${(S.vmax * 3.6).toFixed(1)} · ↑${Math.round(S.gain)} m`;
   }
 
   let syncing = false;
@@ -108,21 +235,22 @@
         body: JSON.stringify({ points: batch }),
       });
       if (r.status === 422) {
-        // The server refuses these points for good. Drop them, or they block every later upload.
+        // The server refuses these points for good. Drop them from the buffer, or they block every later
+        // upload. They stay in the local copy.
         buf = buf.slice(batch.length);
         save();
-        $("stats").textContent = "dropped " + batch.length + " bad points";
+        $("msg").textContent = "server refused " + batch.length + " points";
         return;
       }
       if (!r.ok) {
-        $("stats").textContent = "sync failed: HTTP " + r.status;
+        $("msg").textContent = "sync failed: HTTP " + r.status;
         return;
       }
       buf = buf.slice(batch.length);
       save();
-      show();
+      $("msg").textContent = "";
     } catch (e) {
-      $("stats").textContent = "sync error: " + (e.message || e);
+      $("msg").textContent = "sync error: " + (e.message || e);
     } finally {
       syncing = false;
     } // on failure the buffer stays, and a later point retries
@@ -131,13 +259,23 @@
   // Sync is driven by incoming points, not a timer: timers freeze in a backgrounded WebView, location callbacks do not.
   function onPoint(ts, c) {
     if (c.accuracy > 20) return;
-    buf.push([
+    const p = [
       Math.round(ts ?? Date.now()),
       c.latitude,
       c.longitude,
       c.altitude ?? null,
-    ]);
+      c.speed != null && c.speed >= 0 ? c.speed : null,
+    ];
+    buf.push(p);
     save();
+    keep(rideId, p);
+    if (addPoint(S, p)) {
+      const ll = [p[1], p[2]];
+      line.addLatLng(ll);
+      if (S.n === 1) map.setView(ll, 16);
+      else if (!map.getBounds().contains(ll)) map.panTo(ll);
+      render();
+    }
     if (Date.now() - lastSync > 30000) sync();
   }
 
@@ -161,6 +299,12 @@
           );
         rideId = localStorage.ride = crypto.randomUUID(); // every Start is a new ride
         lastSync = 0; // first point of the new ride uploads at once
+        S = newStats();
+        if (line) line.remove();
+        line = L.polyline([], { weight: 4 }).addTo(map);
+        $("msg").textContent = "";
+        $("speed").textContent = "0.0 km/h";
+        $("stats").textContent = "waiting for GPS…";
         if (native) {
           if (!BG) throw new Error("BackgroundGeolocation plugin not found");
           watch = await BG.addWatcher(
@@ -172,17 +316,18 @@
             },
             (loc, err) =>
               err
-                ? ($("stats").textContent = err.message)
+                ? ($("msg").textContent = err.message)
                 : onPoint(loc.time, loc),
           );
         } else {
           watch = navigator.geolocation.watchPosition(
             (p) => onPoint(p.timestamp, p.coords),
-            (e) => ($("stats").textContent = e.message),
+            (e) => ($("msg").textContent = e.message),
             { enableHighAccuracy: true },
           );
           wake();
         }
+        tick = setInterval(render, 1000); // lets the speed fall to 0 when points stop coming
         $("go").textContent = "Stop";
       } else {
         if (native) await BG.removeWatcher({ id: watch });
@@ -191,11 +336,24 @@
           lock?.release();
         }
         watch = null;
+        clearInterval(tick);
+        render();
         await sync();
         $("go").textContent = "Start";
       }
     } catch (e) {
-      $("stats").textContent = "error: " + (e.message || e.code || e);
+      $("msg").textContent = "error: " + (e.message || e.code || e);
+    }
+  };
+
+  $("resend").onclick = async () => {
+    if (watch !== null)
+      return void ($("msg").textContent = "Stop the ride first");
+    try {
+      $("msg").textContent = "resending…";
+      $("msg").textContent = "resent " + (await resend()) + " points";
+    } catch (e) {
+      $("msg").textContent = "resend error: " + (e.message || e);
     }
   };
 
