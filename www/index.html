@@ -42,6 +42,14 @@
     color: #b00020;
     font-size: 0.85rem;
   }
+  #sig {
+    color: #999;
+    font-size: 1.2rem;
+  }
+  #dbg {
+    color: #666;
+    font-size: 0.75rem;
+  }
 </style>
 <div id="bar">
   <button id="go">Start</button>
@@ -54,6 +62,12 @@
     Resend all
   </button>
   <span id="msg"></span>
+  <span
+    id="sig"
+    title="GPS accuracy: green 10 m or better, amber up to 20 m, red worse"
+    >●</span
+  >
+  <span id="dbg"></span>
 </div>
 <div id="map"></div>
 <script>
@@ -206,7 +220,9 @@
     line,
     tick,
     lastSync = 0,
-    S = newStats();
+    S = newStats(),
+    gps = 0,
+    weak = 0;
   const save = () => (localStorage.buf = JSON.stringify(buf));
 
   const mmss = (s) =>
@@ -258,6 +274,19 @@
 
   // Sync is driven by incoming points, not a timer: timers freeze in a backgrounded WebView, location callbacks do not.
   function onPoint(ts, c) {
+    // debug line: what the phone really sends. Delete the three lines below when the numbers look right.
+    gps++;
+    if (c.accuracy > 20) weak++;
+    $("sig").style.color =
+      c.accuracy == null
+        ? "#999"
+        : c.accuracy <= 10
+          ? "#2e7d32"
+          : c.accuracy <= 20
+            ? "#f9a825"
+            : "#c62828";
+    $("dbg").textContent =
+      `gps ${gps} · weak ${weak} · acc ${c.accuracy == null ? "?" : Math.round(c.accuracy)} m · speed ${c.speed == null ? "none" : c.speed.toFixed(1)} m/s`;
     if (c.accuracy > 20) return;
     const p = [
       Math.round(ts ?? Date.now()),
@@ -300,6 +329,9 @@
         rideId = localStorage.ride = crypto.randomUUID(); // every Start is a new ride
         lastSync = 0; // first point of the new ride uploads at once
         S = newStats();
+        gps = weak = 0;
+        $("dbg").textContent = "";
+        $("sig").style.color = "#999";
         if (line) line.remove();
         line = L.polyline([], { weight: 4 }).addTo(map);
         $("msg").textContent = "";
@@ -312,7 +344,7 @@
               backgroundTitle: "Recording ride",
               backgroundMessage: "Tap to open",
               requestPermissions: true,
-              distanceFilter: 5,
+              distanceFilter: 1,
             },
             (loc, err) =>
               err

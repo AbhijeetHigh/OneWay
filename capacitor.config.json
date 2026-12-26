@@ -8,6 +8,9 @@
   "plugins": {
     "capacitorHttp": {
       "enabled": true
+    },
+    "CapacitorHttp": {
+      "enabled": true
     }
   }
 }

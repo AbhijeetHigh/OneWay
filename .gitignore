@@ -32,3 +32,6 @@ android/app/src/main/assets/capacitor.plugins.json
 # Backups
 *.backup.xml
 *.bak
+
+# Others
+www/vendor
