@@ -1,4 +1,4 @@
-# Strava Clone vs. Strava: Testing & Benchmark Results
+# OneWay vs. Strava: Testing & Benchmark Results
 
 ## 1. Test Setup & Environment
 
@@ -31,20 +31,20 @@
 ## 3. Calculation & Algorithm Methodology
 
 - **Distance Formula:**
-  - _My App:_ Haversine formula between consecutive (lat, lng) coordinates.
+  - _OneWay:_ Haversine formula between consecutive (lat, lng) coordinates.
   - _Strava:_ Haversine + proprietary GPS drift filtering.
 - **Auto-Pause / Moving Time Logic:**
-  - _My App:_ Pauses when speed drops below 1.5 km/h.(Time doesn't)
+  - _OneWay:_ Pauses when speed drops below 1.5 km/h.(Time doesn't)
   - _Strava:_ Dynamic speed threshold based on activity type.
 - **Elevation Smoothing:**
-  - _My App:_ -
+  - _OneWay:_ -
   - _Strava:_ Digital Elevation Model (DEM) basemap lookup + barometric altimeter priority.
 
 ---
 
 ## 4. App Performance & Technical Benchmarks
 
-| Performance Metric                     | Strava          | My App         | Notes                                 |
+| Performance Metric                     | Strava          | OneWay         | Notes                                 |
 | :------------------------------------- | :-------------- | :------------- | :------------------------------------ |
 | **GPX / FIT Upload & Parse Time**      | -               | Test_pending   |                                       |
 | **Map Render Time**                    | -               | Test_pendiing  |                                       |
@@ -61,9 +61,7 @@
 - [x] GPS route polyline rendering
 - [ ] Split times calculation
 - [ ] Elevation profile chart
-- [ ] Social feed, kudos, and comments
-- [ ] Segment matching & leaderboards
-- [ ] Heart rate / pace zones
+- [ ] Social feed, leaderboard, and comments
 - [ ] GPX / FIT file export
 
 ---
