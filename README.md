@@ -1,4 +1,4 @@
-# OneWay
+# OneWay <sup>`Ver-0.1.0`</sup>
 
 A personal bike-ride tracker. An Android app records GPS in the background, shows live speed and distance, and uploads the ride to your own small server, which keeps a history.
 
