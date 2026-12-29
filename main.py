@@ -48,7 +48,7 @@ app.add_middleware(
 )
 app.add_middleware(
     GZipMiddleware, minimum_size=1000
-)  # the ride reply is big: shrink it
+)
 
 
 def auth(x_key: str = Header()):
@@ -165,7 +165,7 @@ def ride(ride_id: UUID):
             ).fetchone()
         )
     if rows:
-        return stats([tuple(r) for r in rows])  # still recording: work it out from the raw points
+        return stats([tuple(r) for r in rows])
     if not done:
         raise HTTPException(404)
     return {**dict(done), "path": json.loads(done["path"])}
