@@ -20,11 +20,11 @@
 | **Max Speed**            | 48.2 km/h    | 31.8 km/h | -34.02    | Need improvment (N2) |
 | **Elevation Gain**       | 145 m        | 1958 m    | +1250.34  | Broken (N3)          |
 
-# N1: Strva Auto-pause causes time difference, OneWay doesn't send points if v\*3.6 < 1.5 km/h
+- N1: Strva Auto-pause causes time difference, OneWay doesn't send points if v\*3.6 < 1.5 km/h
 
-# N2: GPS spike guard caused the sudden speed rise to be ignored
+- N2: GPS spike guard caused the sudden speed rise to be ignored
 
-# N3: Feature dropped, replacing with max elevation,, planing to add current elevation
+- N3: Feature dropped, replacing with max elevation,, planing to add current elevation
 
 ---
 
@@ -52,7 +52,7 @@
 | **Battery Drain (Trip duration)**      | 5.12%           | 6.96%          |                                       |
 | **Data Usage(foreground, background)** | (78 MB, 181 KB) | (3.9 MB, 4 KB) | attributed to Strva's unrelated usage |
 
-# According to reserch Strva should take a make of 10 MB for a 3 Hour trip
+- According to reserch Strva should take a make of 10 MB for a 3 Hour trip
 
 ---
 
