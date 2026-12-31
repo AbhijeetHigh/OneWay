@@ -71,3 +71,5 @@
 - **Wins: The performance of the core app is satisfactory**
 - **Discrepancies Found: elevation gain was to Janky and GPS spike guard needs improvment**
 - **Action Items:**
+
+> **Note:** As Strva does not say much about about how it calculates distance or and thing about that to be exact, the above is just my speculation and may not be reality
