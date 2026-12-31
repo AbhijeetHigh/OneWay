@@ -52,7 +52,7 @@
 | **Battery Drain (Trip duration)**      | 5.12%           | 6.96%          |                                       |
 | **Data Usage(foreground, background)** | (78 MB, 181 KB) | (3.9 MB, 4 KB) | attributed to Strva's unrelated usage |
 
-- According to reserch Strva should take a make of 10 MB for a 3 Hour trip
+- According to reserch Strva should take about of 6-10 MB for a 3 Hour trip
 
 ---
 
