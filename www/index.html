@@ -97,8 +97,7 @@
   // ---- live stats: a mirror of stats() in main.py. Change one, change the other. ----
   // A point is [timestamp_ms, lat, lng, altitude_m|null, speed_mps|null].
   const MAX_MPS = 30,
-    MOVING_KMH = 1.5,
-    ALT_STEP_M = 3;
+    MOVING_KMH = 1.5;
   const hav = (a, b) => {
     const r = Math.PI / 180,
       p1 = a[1] * r,
@@ -114,15 +113,15 @@
     dist: 0,
     moving: 0,
     vmax: 0,
-    gain: 0,
-    ref: null,
     v: 0,
+    alts: [],
+    alt: null,
+    altMax: null,
   });
   function addPoint(S, p) {
     // returns false when the point is a GPS spike and was dropped
     if (!S.last) {
       S.last = p;
-      S.ref = p[3];
       S.n = 1;
       return true;
     }
@@ -134,13 +133,6 @@
       S.dist += d;
       S.moving += dt;
       S.vmax = Math.max(S.vmax, v);
-    }
-    if (p[3] != null) {
-      if (S.ref == null) S.ref = p[3];
-      else if (p[3] - S.ref >= ALT_STEP_M) {
-        S.gain += p[3] - S.ref;
-        S.ref = p[3];
-      } else if (S.ref - p[3] >= ALT_STEP_M) S.ref = p[3];
     }
     S.last = p;
     S.v = v;
@@ -235,7 +227,7 @@
     $("speed").textContent = ((stale ? 0 : S.v) * 3.6).toFixed(1) + " km/h";
     $("stats").textContent =
       `${(S.dist / 1000).toFixed(2)} km · moving ${mmss(S.moving)} · avg ${(avg * 3.6).toFixed(1)} · ` +
-      `max ${(S.vmax * 3.6).toFixed(1)} · ↑${Math.round(S.gain)} m`;
+      `max ${(S.vmax * 3.6).toFixed(1)} · alt ${S.alt == null ? "-" : Math.round(S.alt)} m . high ${S.altMax == null ? "-" : Math.round(S.altMax)} m`;
   }
 
   let syncing = false;
@@ -299,6 +291,15 @@
     save();
     keep(rideId, p);
     if (addPoint(S, p)) {
+      if (p[3] != null) {
+        // elevation now: the middle value of the last 5 altitudes, so one wild GPS altitude is ignored
+        S.alts.push(p[3]);
+        if (S.alts.length > 5) S.alts.shift();
+        S.alt = [...S.alts].sort((a, b) => a - b)[S.alts.length >> 1];
+        // highest elevation: only counted once 5 readings are in, so the middle value ignores a spike
+        if (S.alts.length === 5)
+          S.altMax = Math.round(S.altMax ?? -Infinity, S.alt);
+      }
       const ll = [p[1], p[2]];
       line.addLatLng(ll);
       if (S.n === 1) map.setView(ll, 16);

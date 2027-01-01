@@ -104,7 +104,7 @@ All routes need the header `X-Key: <RIDE_KEY>`.
 - A point worse than 20 m accuracy is ignored by the app.
 - A jump faster than 30 m/s from the last point is treated as a GPS spike and dropped.
 - Distance and moving time count only while moving: the phone's own speed is 1.5 km/h or more (or, if the phone sends no speed, the speed between points).
-- Climb counts only after altitude changes by 3 m. GPS altitude is noisy, so treat climb as rough.
+- Elevation(alt) is the middle value of the last 5 GPS altitudes, and high(altMax) is the highest of those. GPS altitude is noisy and may sit a constant offset from sea level, so treat it as rough.
 - The live numbers on the phone (`addPoint` in `index.html`) mirror `stats()` in `main.py`. Change one, change the other.
 
 ## Tests
@@ -121,7 +121,6 @@ It prints `ok` when everything passes.
 - The PC must be on and `run.bat` running while you ride. Uploads wait in the phone's buffer if the server is down.
 - The browser version needs the screen on. Only the Android app tracks with the screen off.
 - Archiving uses the phone's clock. A clock a day off archives at the wrong time.
-- Do not commit `.env` or `rides.db`. Both are in `.gitignore`.
 
 ## Files
 
