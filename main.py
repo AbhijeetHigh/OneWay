@@ -20,21 +20,16 @@ if len(KEY) < 24:
     raise SystemExit("RIDE_KEY must be at least 24 characters")
 MAX_MPS = 30
 MOVING_KMH = 1.5
-ALT_STEP_M = 3  # altitude must move this far before it counts as climbing
 ARCHIVE_AFTER_S = 24*3600
 
 
 with closing(sqlite3.connect(DB)) as c, c:
     c.execute(
         "create table if not exists points(ride_id text, ts integer, lat real, lng real,"
-        " alt real, primary key(ride_id, ts))"
+        " alt real, spd real, primary key(ride_id, ts))"
     )
-    try:
-        c.execute("alter table points add column spd real")
-    except sqlite3.OperationalError:
-        pass
     c.execute(
-        "create table if not exists rides(ride_id text primary key, started_ms integer, distance_m real, moving_s real, elapsed_s real, avg_mps real, max_mps real, gain_m real, n_points integer, path text)"
+        "create table if not exists rides(ride_id text primary key, started_ms integer, distance_m real, moving_s real, elapsed_s real, avg_mps real, max_mps real, alt_max_m real, n_points integer, path text)"
     )
 
 
@@ -76,7 +71,7 @@ def stats(rows):
         dt = (p[0] - kept[-1][0]) / 1000
         if dt > 0 and hav(kept[-1], p) / dt <= MAX_MPS:
             kept.append(p)
-    dist = moving = vmax = gain = 0.0
+    dist = moving = vmax = 0.0
     for a, b in pairwise(kept):
         dt, d = (b[0] - a[0]) / 1000, hav(a, b)
         v = b[4] if b[4] is not None else d / dt
@@ -84,24 +79,24 @@ def stats(rows):
             dist += d
             moving += dt
             vmax = max(vmax, v)
-    ref = None
+    alts, alt, alt_max = [], None, None
     for p in kept:
         if p[3] is None:
             continue
-        if ref is None:
-            ref = p[3]
-        elif p[3] - ref >= ALT_STEP_M:
-            gain += p[3] - ref
-            ref = p[3]
-        elif ref - p[3] >= ALT_STEP_M:
-            ref = p[3]
+        alts = (alts + [p[3]])[-5:]
+        alt = sorted(alts)[len(alts) // 2]
+        if len(alts) == 5:
+            alt_max = alt if alt_max is None else max(alt, alt_max)
+
+
     return {
         "distance_m": dist,
         "moving_s": moving,
         "elapsed_s": (kept[-1][0] - kept[0][0]) / 1000,
         "avg_mps": dist / moving if moving else 0,
         "max_mps": vmax,
-        "gain_m": gain,
+        "alt_m": alt,
+        "alt_max_m": alt_max,
         "path": [[p[1], p[2]] for p in kept],
     }
 
@@ -119,9 +114,9 @@ def archive(older_than_s):
                 path = s["path"][::step]
                 if path[-1] != s["path"][-1]:
                     path.append(s["path"][-1])
-                c.execute("insert or replace into rides values (?,?,?,?,?,?,?,?,?,?)",
+                c.execute("insert or replace into rides(ride_id,started_ms,distance_m,moving_s,elapsed_s,avg_mps,max_mps,alt_max_m,n_points,path) values (?,?,?,?,?,?,?,?,?,?)",
                           (rid, rows[0][0], s["distance_m"], s["moving_s"], s["elapsed_s"], s["avg_mps"],
-                           s["max_mps"], s["gain_m"], len(rows), json.dumps(path)))
+                           s["max_mps"], s["alt_max_m"], len(rows), json.dumps(path)))
                 c.execute("delete from points where ride_id=?", (rid,))
         if ids:
             c.execute("vacuum")
@@ -176,7 +171,7 @@ def history():
     with closing(sqlite3.connect(DB)) as c:
         c.row_factory = sqlite3.Row
         cur = c.execute(
-            "select ride_id,started_ms,distance_m,moving_s,avg_mps,max_mps,gain_m"
+            "select ride_id,started_ms,distance_m,moving_s,avg_mps,max_mps,alt_max_m"
             " from rides order by started_ms desc limit 200"
         )
         return [dict(r) for r in cur]
